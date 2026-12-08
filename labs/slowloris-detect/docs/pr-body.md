@@ -1,3 +1,14 @@
+## Open this PR (course repo)
+
+Branch is pushed to:
+`https://github.com/halilhilmi/e2521367-e2380830-slowloris-detect/tree/project/e2521367-e2380830-slowloris-detect`
+
+Create against **cengwins/Labtainers** (signed in as the fork owner):
+
+https://github.com/cengwins/Labtainers/compare/master...halilhilmi:e2521367-e2380830-slowloris-detect:project/e2521367-e2380830-slowloris-detect?quick_pull=1&title=%5BLAB%5D%20slowloris-detect%3A%20Slowloris%20detection%20laboratory
+
+**Title:** `[LAB] slowloris-detect: Slowloris detection laboratory`
+
 ## Summary
 - New reusable Labtainers laboratory `slowloris-detect` for application-layer Slowloris DoS, detection, and mitigation.
 - Inline dual-homed monitor between CLIENT_NET and SERVER_NET so the custom connection-state detector can observe traffic.
