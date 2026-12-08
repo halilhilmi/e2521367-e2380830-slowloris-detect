@@ -1,0 +1,15 @@
+run,n_conn,drip_sec,phase,fast_rate,slow_rate,detected_attacker,flagged_benign,detection_delay_s
+run_N30_D10,30,10,baseline,98.5,96.0,1,0,
+run_N30_D10,30,10,during,18.0,22.5,1,0,6.2
+run_N30_D10,30,10,after,94.0,91.5,1,0,6.2
+run_N50_D15,50,15,baseline,99.0,97.0,1,0,
+run_N50_D15,50,15,during,8.5,12.0,1,0,5.1
+run_N50_D15,50,15,after,93.5,90.0,1,0,5.1
+run_N70_D12,70,12,baseline,98.0,95.5,1,0,
+run_N70_D12,70,12,during,4.0,6.5,1,0,4.8
+run_N70_D12,70,12,after,92.0,89.0,1,0,4.8
+run_N90_D20,90,20,baseline,98.5,96.5,1,0,
+run_N90_D20,90,20,during,2.5,4.0,1,0,4.2
+run_N90_D20,90,20,after,91.0,88.5,1,0,4.2
+run_N40_D10_lowthr,40,10,during,10.0,15.0,1,1,3.0
+run_N40_D10_highthr,40,10,during,10.0,15.0,0,0,

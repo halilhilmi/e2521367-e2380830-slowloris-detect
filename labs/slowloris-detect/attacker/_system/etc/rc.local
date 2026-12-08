@@ -1,0 +1,6 @@
+#!/bin/bash
+#
+# Route to the victim (SERVER_NET) via the inline monitor on CLIENT_NET.
+#
+route add -net 172.25.2.0/24 gw 172.25.1.1
+exit 0

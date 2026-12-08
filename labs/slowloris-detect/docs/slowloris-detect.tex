@@ -1,0 +1,182 @@
+\input{header}
+\begin{document}
+
+\begin{center}
+{\LARGE Detecting the Slowloris Low-and-Slow HTTP DoS Attack}
+\vspace{0.1in}\\
+\end{center}
+
+\copyrightnotice
+
+\section{Overview}
+This laboratory explores an application-layer, low-and-slow denial-of-service
+attack known as Slowloris, and asks you to detect and mitigate it without
+cutting off legitimate slow clients. Unlike a volumetric flood, Slowloris
+opens many TCP connections and sends each an incomplete HTTP request, dripping
+header bytes slowly so that a prefork HTTP server parks a worker on every
+connection until real users can no longer get in.
+
+From your labtainer-student directory start the lab with:
+\begin{verbatim}
+    labtainer slowloris-detect
+\end{verbatim}
+A link to this manual is displayed when the lab starts.
+
+\section{Learning objectives}
+When you finish this lab you should be able to:
+\begin{itemize}
+\item Explain how Slowloris exhausts a prefork HTTP server's connection pool
+      at low bandwidth.
+\item Distinguish malicious incomplete requests from honest-but-slow complete
+      requests.
+\item Measure availability of a service before, during, and after an attack.
+\item Configure a connection-state detector from observed concurrency and
+      timing, and evaluate false positives.
+\item Apply a request-timeout and per-source connection limit, and verify that
+      legitimate traffic recovers.
+\end{itemize}
+
+\section{Threat model (student view)}
+\begin{itemize}
+\item \textbf{Protected system:} an Apache HTTP service using the prefork MPM,
+      with a deliberately small worker pool.
+\item \textbf{Attacker:} a single unprivileged host on the client network that
+      can open many connections to TCP/80. No spoofing, no root on the victim.
+\item \textbf{Goal of the attacker:} degrade availability for legitimate
+      clients while staying under volumetric detection thresholds.
+\item \textbf{Defender:} you operate the monitor (inline router/IDS) and the
+      victim. You see connection metadata and timing, not intent.
+\end{itemize}
+
+\section{Lab environment}
+The topology has four containers and two networks, as in
+Figure~\ref{fig:topology}.
+
+\begin{verbatim}
+  CLIENT_NET 172.25.1.0/24              SERVER_NET 172.25.2.0/24
+  +-----------+   +-----------+         +-----------+
+  | attacker  |   |benign-gen |         |  victim   |
+  | .20       |   | .30       |         |  .10 :80  |
+  +-----+-----+   +-----+-----+         +-----+-----+
+        |               |                     |
+        +-------+-------+                     |
+                |                             |
+         +------+------+                      |
+         |   monitor   +----------------------+
+         | .1 (client) |  .1 (server)
+         | detector.py |  (forwards + sniffs)
+         +-------------+
+\end{verbatim}
+
+\begin{figure}[H]
+\begin{center}
+\begin{verbatim}
+attacker ----\                   /---- victim (Apache prefork :80)
+              +---- monitor ----+
+benign-gen --/   (router+IDS)
+\end{verbatim}
+\end{center}
+\caption{Inline-monitor topology for slowloris-detect.}
+\label{fig:topology}
+\end{figure}
+
+\begin{tabular}{lll}
+\textbf{Host} & \textbf{Address} & \textbf{Role} \\
+\hline
+victim     & 172.25.2.10 & Apache prefork service \\
+monitor    & 172.25.1.1 / 172.25.2.1 & Router + detector \\
+attacker   & 172.25.1.20 & Custom Slowloris client \\
+benign-gen & 172.25.1.30 & Fast + honest-slow clients \\
+\end{tabular}
+
+All client traffic to the victim is forwarded through the monitor. That is
+intentional: the detector must observe the same packets the victim receives.
+
+\section{Lab tasks}
+
+\subsection{Task 1: Baseline availability}
+On \texttt{benign-gen}:
+\begin{verbatim}
+    python3 ~/clients.py baseline
+\end{verbatim}
+Record the fast and slow success rates. Most requests should succeed.
+
+On \texttt{victim}, inspect the worker pool:
+\begin{verbatim}
+    curl -s http://127.0.0.1/server-status?auto | head
+    ss -tn state established '( sport = :80 )' | head
+\end{verbatim}
+
+\myquestion What overall success rate did you observe at baseline?
+
+\subsection{Task 2: Start the detector}
+On \texttt{monitor}, inspect the example configuration, then create your own
+\texttt{\string~/detector.conf} with two integer parameters:
+\texttt{conc\_threshold} and \texttt{slow\_seconds}. Choose values based on
+measurements you will take in the next tasks (do not guess blindly).
+
+Start the detector and leave it running:
+\begin{verbatim}
+    sudo python3 ~/detector.py
+\end{verbatim}
+It logs to \texttt{\string~/detector.log}.
+
+\subsection{Task 3: Launch the attack and observe}
+On \texttt{attacker}:
+\begin{verbatim}
+    python3 ~/slowloris.py
+\end{verbatim}
+Note the connection count printed at start (it is individualized per lab
+instance). Watch bytes sent stay small while sockets remain open.
+
+On \texttt{benign-gen}:
+\begin{verbatim}
+    python3 ~/clients.py during
+\end{verbatim}
+
+On \texttt{victim}, re-check \texttt{server-status} and \texttt{ss}. On
+\texttt{monitor}, watch \texttt{detector.log}.
+
+\myquestion Did availability degrade? By how much for fast vs honest-slow?
+\myquestion Which source did the detector label, and why might an honest-slow
+client look similar at first glance?
+\myquestion What \texttt{conc\_threshold} did you choose, and what measurements
+justified it?
+
+\subsection{Task 4: Enable the defense}
+On \texttt{victim}:
+\begin{verbatim}
+    bash ~/mitigate_on.sh
+\end{verbatim}
+Then on \texttt{benign-gen}:
+\begin{verbatim}
+    python3 ~/clients.py after
+\end{verbatim}
+
+\myquestion Did fast and honest-slow success rates recover? If honest-slow
+failed while fast recovered, what does that tell you about the defense?
+
+\subsection{Task 5: Analyze and check your work}
+On \texttt{monitor} (copy or mount logs as needed; \texttt{analyze.py} can also
+be pointed at files with flags):
+\begin{verbatim}
+    python3 ~/analyze.py --benign /path/to/benign.log \
+                         --detector ~/detector.log
+\end{verbatim}
+When finished:
+\begin{verbatim}
+    checkwork
+\end{verbatim}
+Then stop the lab with \texttt{stoplab}.
+
+\section{What to turn in}
+Answer the questions above in a short lab report. Include the detector
+configuration you used and a brief explanation of false-positive risk.
+Automated assessment also inspects your logs for evidence that the attack ran,
+the detector distinguished the two sources, and mitigation restored service.
+
+\section{Ethics}
+Perform this attack only inside the isolated Labtainers environment. Do not
+point the Slowloris client at any external host or university service.
+
+\end{document}

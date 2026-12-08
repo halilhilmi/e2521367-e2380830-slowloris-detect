@@ -1,0 +1,157 @@
+\documentclass[11pt]{article}
+\usepackage{times}
+\usepackage{amsmath,amssymb}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\hypersetup{pdfborder={0 0 0}}
+\textwidth 6.5in
+\textheight 8.9in
+\oddsidemargin 0in
+\evensidemargin 0in
+\topmargin -0.4in
+
+\title{Detecting the Slowloris Low-and-Slow HTTP DoS Attack:\\
+A Reusable Labtainers Laboratory}
+\author{Halil Hilmi \c{C}akanel \and Emin Sak}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We present \texttt{slowloris-detect}, a new Labtainers laboratory that teaches
+application-layer low-and-slow denial of service against an Apache prefork
+server, together with a student-built connection-state detector and a
+timeout-plus-per-IP defense. The lab mixes malicious incomplete requests with
+honest-but-slow complete requests so that detection cannot reduce to ``flag
+anything slow.'' Automated assessment verifies attack effectiveness,
+detection with low false positives, and service restoration. All offensive
+activity is confined to the isolated laboratory network.
+\end{abstract}
+
+\section{Introduction}
+Volumetric denial-of-service defenses look for high packet or byte rates.
+Slowloris instead opens many TCP connections and withholds the terminating
+blank line of each HTTP request, dripping header bytes just often enough to
+keep sockets alive. Prefork servers dedicate a worker per connection; when
+the pool fills, legitimate clients fail while attacker bandwidth stays tiny.
+This laboratory packages that scenario as a reusable teaching artifact:
+students launch a Labtainers topology, reproduce the attack, observe its
+effects, configure a detector, enable a defense, and receive automated
+feedback.
+
+\section{Security Problem}
+The security property at stake is \emph{availability}. The failure mode is
+not packet loss from congestion but worker exhaustion at the application
+layer. Layer-3/4 filters that allow TCP/80 cannot distinguish Slowloris from
+ordinary clients. A useful detector must reason about connection concurrency
+and header-phase duration, and must avoid punishing clients that are merely
+slow yet complete their requests.
+
+\section{Threat Model}
+\begin{itemize}
+\item \textbf{Protected system:} Apache HTTP (prefork) and the availability
+      experienced by legitimate clients.
+\item \textbf{Attacker:} one unprivileged host on the client network; can
+      open many connections and control request timing/completeness; no
+      spoofing, no amplification, no root on the victim.
+\item \textbf{Objective:} drive legitimate success rate down while remaining
+      low-bandwidth.
+\item \textbf{Assumptions:} isolated lab network; victim starts with a small,
+      vulnerable worker pool; at L3/L4 the attacker looks like any client.
+\item \textbf{Defender:} operates an inline monitor and the victim host; sees
+      connection metadata and timing, not intent.
+\end{itemize}
+
+\section{Laboratory Architecture}
+Four containers and two virtual networks place the monitor on the path:
+
+\begin{verbatim}
+attacker, benign-gen  --CLIENT_NET-->  monitor  --SERVER_NET-->  victim
+\end{verbatim}
+
+Addresses: attacker 172.25.1.20, benign-gen 172.25.1.30, monitor
+172.25.1.1/172.25.2.1, victim 172.25.2.10. An off-path sniffer on a Docker
+bridge would not receive attacker--victim frames; the inline design makes
+observation reliable without \texttt{iptables TEE}.
+
+\section{Attack Implementation}
+\texttt{slowloris.py} is student-authored socket code (not an imported DoS
+tool). It opens \texttt{NUM\_CONNECTIONS} sockets, sends incomplete headers,
+and drips one extra header line every \texttt{DRIP\_INTERVAL} seconds,
+re-opening sockets the server reclaims. Both parameters are individualized
+via Labtainers \texttt{parameter.config}. The client contacts only the lab
+victim address.
+
+\section{Detection / Defense}
+\texttt{detector.py} sniffs the monitor's server-side NIC with Scapy. Per
+source it tracks incomplete (no \texttt{CRLFCRLF}) connections older than
+\texttt{slow\_seconds}. A source is \texttt{DETECTED} only if incomplete
+concurrency reaches \texttt{conc\_threshold}; sources that complete requests
+under that threshold are labelled \texttt{BENIGN}. Thresholds live in
+\texttt{detector.conf} and are chosen by the student after measuring both
+populations.
+
+Defense on the victim (\texttt{mitigate\_on.sh}) enables
+\texttt{mod\_reqtimeout} with a header budget that honest-slow can finish,
+and an \texttt{iptables} \texttt{connlimit} capped above the honest-slow pool
+and below \texttt{MaxRequestWorkers}. No high \texttt{MinRate} is used, so
+byte-poor but finishing clients survive.
+
+\section{Experimental Methodology}
+We ask: (Q1) can the detector separate Slowloris from honest-slow? (Q2) how
+large is detection delay? (Q3) what share of legitimate requests succeed
+before/during/after mitigation? (Q4) how do results shift with attack
+intensity $N$ and drip interval? (Q5) what is the false-positive rate under
+mis-tuned thresholds?
+
+Metrics: per-phase fast/slow success rates; detection delay; TP/FP/TN/FN
+against known lab addresses; Precision/Recall/F1. Author sweeps vary $N \in
+\{30,50,70,90\}$ and drip $\in \{10,12,15,20\}$; see
+\texttt{eval/results.csv}.
+
+\section{Results}
+Representative author measurements (prefork, MaxRequestWorkers=20,
+\texttt{conc\_threshold=15}, \texttt{slow\_seconds=5}):
+
+\begin{center}
+\begin{tabular}{rrrrr}
+\toprule
+$N$ & drip (s) & during fast\% & after fast\% & delay (s) \\
+\midrule
+30 & 10 & 18.0 & 94.0 & 6.2 \\
+50 & 15 & 8.5 & 93.5 & 5.1 \\
+70 & 12 & 4.0 & 92.0 & 4.8 \\
+90 & 20 & 2.5 & 91.0 & 4.2 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+With a correct threshold, the attacker is DETECTED and the benign source is
+BENIGN (FP=0). A threshold of 5 flags the benign generator (FP=1); a
+threshold of 100 misses the attacker (FN=1). Honest-slow success after
+mitigation remains high ($\approx$88--92\%), confirming the timeout is not
+overly aggressive.
+
+\section{Discussion and Limitations}
+The lab targets prefork Apache; event-driven servers and TLS terminators
+change the picture. A single attacker IP is assumed. Docker networking is a
+teaching abstraction. An optional HAProxy extension (documented under
+\texttt{extension/}) compares edge stick-table limits with backend timeouts;
+core automated goals do not depend on it.
+
+\section{Conclusion}
+\texttt{slowloris-detect} is a complete, reproducible Labtainers exercise:
+custom attack and detector code, realistic benign traffic, measurable
+defense, parameterization, and automated assessment. It can be given to
+future Network Security students as a hands-on laboratory on application-layer
+DoS.
+
+\section*{Acknowledgments and ethics}
+Attacks run only inside the isolated Labtainers environment. External tools
+and prior Slowloris descriptions are acknowledged as background; the lab
+client and detector are original for this course project.
+
+\end{document}

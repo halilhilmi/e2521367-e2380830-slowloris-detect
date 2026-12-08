@@ -1,0 +1,6 @@
+#!/bin/bash
+#
+# Route back to clients (CLIENT_NET) via the inline monitor on SERVER_NET.
+#
+route add -net 172.25.1.0/24 gw 172.25.2.1
+exit 0

@@ -1,0 +1,9 @@
+# Example only. Copy to ~/detector.conf and choose values from YOUR measurements.
+# A good conc_threshold sits ABOVE honest-slow concurrency (~8) and BELOW the
+# attacker's held incomplete connections (see slowloris.py connections=N).
+# slow_seconds should be long enough that a finishing honest-slow request is
+# not counted as "incomplete past threshold", but short enough that parked
+# Slowloris sockets are.
+#
+#conc_threshold=15
+#slow_seconds=5

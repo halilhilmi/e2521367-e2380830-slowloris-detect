@@ -1,0 +1,10 @@
+# Do not commit captures or bulky generated logs
+*.pcap
+*.pcapng
+eval/runs/
+**/__pycache__/
+*.pyc
+docs/*.aux
+docs/*.log
+docs/*.out
+docs/*.toc
